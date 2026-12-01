@@ -687,11 +687,15 @@
           if (!/^wss?:\/\//i.test(text)) {
             return url;
           }
+          // The query stays: ?port= names the game server the proxy routes
+          // to (the in-game auto-reconnect has no fresh redirect to go by).
+          var queryStart = text.indexOf("?");
           return (
             (window.location.protocol === "https:" ? "wss:" : "ws:") +
             "//" +
             window.location.host +
-            WS_PROXY_PATH
+            WS_PROXY_PATH +
+            (queryStart >= 0 ? text.slice(queryStart) : "")
           );
         }
 
