@@ -57,7 +57,7 @@ class PacketRewriter {
     const proxyHost = sanitizeProxyHost(this.proxyHost);
 
     console.log(
-      `[REWRITER] ConnectionInfo: ${originalIp}:${originalPort} -> ${proxyHost}:${this.proxyPort}`,
+      `[REWRITER] ConnectionInfo: ${originalIp}:${originalPort} -> ${proxyHost}:${originalPort}`,
     );
 
     this.pendingGameServer = {
@@ -71,7 +71,10 @@ class PacketRewriter {
     proxyIpBuf.write(proxyHost, 0, MAX_HOST_BYTES, "ascii");
     proxyIpBuf.copy(rewritten, 4);
 
-    rewritten.writeUInt16LE(this.proxyPort, 20);
+    // The game server's own port, not the proxy's: every connection goes to the proxy's address
+    // anyway, and the client names this port in its WebSocket URL (?port=), so a connection opened
+    // later without a fresh redirect -- the in-game auto-reconnect -- still reaches this game server.
+    rewritten.writeUInt16LE(originalPort, 20);
 
     return {
       packet: rewritten,
