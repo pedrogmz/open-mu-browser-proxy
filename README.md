@@ -683,6 +683,87 @@ The login log should then say `version:Season 106 Episode 3 English` instead of
 `version:Season 6 Episode 3 English`. Re-run the script after
 `docker compose down -v`, since a fresh volume is re-seeded with the bad value.
 
+## Development notes (KryonMU fork)
+
+This checkout is the `pedrogmz/open-mu-browser-proxy` fork; upstream is
+`beater-studios/openmu-browser-stack`. The cross-repo status lives in the workspace README
+(`C:\Users\Poisson\Documents\KryonMU\README.md`).
+
+### Issue and PR tracker
+
+`gh` defaults to upstream. Always pass `--repo pedrogmz/open-mu-browser-proxy` for this
+fork's issues and PRs; never open them upstream.
+
+### Running locally (Windows)
+
+- The compose project name is fixed to `open-mu-browser-proxy`, so the containers are
+  `open-mu-browser-proxy-postgres-1`, `open-mu-browser-proxy-openmu-1` and
+  `open-mu-browser-proxy-stack-1` (some upstream examples still say
+  `openmu-browser-stack-*`).
+- Web client: http://localhost:8085 (served from `public/`).
+- Admin panel: http://localhost:8090 (the user gives the login when needed; never store it).
+  Stop/Start on its Servers page is how the user tests the in-game auto-reconnect.
+- WS proxy: 7100 internal. PostgreSQL: `localhost:5433`, user/db/password `openmu`.
+- Locally the stack can run as two plain Node processes instead of the `stack` container:
+  `node src/web/server.js` (8085, serves `public/` directly, so `build-wasm.ps1` deploys
+  need no image rebuild) and `node src/proxy/index.js` (7100). Proxy code changes need that
+  process restarted. OpenMU still runs in Docker.
+- `docker compose up -d --build` builds the server from `../open-mu/src`. The `stack` image
+  bakes `public/`, so rebuild `stack` after `build-wasm.ps1` when using the container. The
+  `stack` container can be stopped and started again with `docker compose up -d stack`.
+
+### Test accounts and in-game testing
+
+- The top menu has a button that logs in with a test account (`test400`; see
+  `DEV_TEST_ACCOUNT` in `public/index.html`). Agents may use it to test in game (enter a
+  map, teleport, etc.) without asking.
+- If `test400` is already connected (the user is playing), use `testgm1` or `testgm2`.
+- `testgm2`'s password equals the account name. Don't guess passwords for `testgm`,
+  `poisson` or the user's own account.
+- When the top-bar buttons don't react in the built-in browser, drive the page's own
+  helpers: `Module._MuWeb_SelectServer(0)`, then
+  `Module.ccall("MuWeb_SubmitLogin","boolean",["string","string"],[user,pw])` (call again
+  if the login form wasn't up yet), then `Module._MuWeb_EnterWorld(0)` once on character
+  select.
+
+### In-game item testing
+
+- The chat input takes letters through `key` actions (not `type`; `/` needs its own key
+  press), but Enter never sends the message, so GM commands like `/item 12 415 15` can't be
+  used from automation.
+- Workaround that worked: navigate the tab away (disconnects the character), edit
+  PostgreSQL in `open-mu-browser-proxy-postgres-1` (user/db `openmu`): `data."Item"` rows
+  (`ItemStorageId` = `data."Character"."InventoryId"`, `ItemSlot` 7 = wings, inventory
+  slots 12–75 = `12 + row*8 + col`), item definition ids are `00000080-000c-XXXX-...`
+  (group 12, number in hex). Log in again with the test button, verify, then restore the
+  rows. Test characters `test400Dk/Elf/Dl` are level 400 third-class.
+- Moving items in automation: hover the target slot before clicking, or the client's
+  pointed slot is stale and the drop silently does nothing (it looks like an equip bug but
+  isn't).
+- To see whether the client really sent a move, grep
+  `docker logs open-mu-browser-proxy-stack-1` for `C->S ... hex=c3..24` (item move request;
+  the `S->C c3..24` reply is the server's answer).
+- Unequippable items show a red slot / "Strength Requirement (lacking N)" and the client
+  refuses the equip without any message.
+- Fastest way to reach an NPC: log out, set `PositionX`/`PositionY` in `data."Character"`,
+  log in.
+
+### Web client notes
+
+- Player looks come through the *extended* appearance (`AppearanceSerializerExtended`,
+  `ReadEquipmentExtended` in `ZzzCharacter.cpp`), not the S6 bit-packed one.
+- A background tab is disconnected by keepalive; front the tab before checking what another
+  player sees.
+- The in-game skill list overflows 800 px; widen the browser viewport (1600×800) to reach
+  the last cells.
+- `CanExecuteSkill` refuses in a safe zone, so test skills in a hunting map.
+
+### Deploying client changes
+
+`mu-main/build-wasm.ps1` builds and deploys to `public/`; `-DataOnly` deploys UI/data-only
+changes. Rebuild the `stack` container when using it (the image bakes `public/`); with the
+plain Node web server no rebuild is needed.
+
 ## License
 
 MIT
