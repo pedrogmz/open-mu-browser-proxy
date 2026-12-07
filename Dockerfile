@@ -28,8 +28,8 @@ COPY --chown=node:node src ./src
 USER node
 
 ARG CLIENT_VERSION=unknown
-LABEL org.opencontainers.image.source="https://github.com/pedrogmz/openmu-browser-stack" \
-      org.opencontainers.image.description="OpenMU browser stack: WASM client + WebSocket/TCP proxy" \
+LABEL org.opencontainers.image.source="https://github.com/pedrogmz/open-mu-browser-proxy" \
+      org.opencontainers.image.description="OpenMU browser proxy: WASM client + WebSocket/TCP proxy" \
       mu.client.version="${CLIENT_VERSION}"
 
 # 8085 is the public HTTP entry point. 7100 is the internal WebSocket proxy;

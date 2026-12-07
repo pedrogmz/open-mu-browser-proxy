@@ -9,14 +9,14 @@
 #   docker login ghcr.io -u pedrogmz
 #
 # Coolify "magic" variables used below (generated once and kept between deploys):
-#   SERVICE_FQDN_STACK_8085   domain of the game (web client + /ws); Traefik adds TLS
+#   SERVICE_FQDN_PROXY_8085   domain of the game (web client + /ws); Traefik adds TLS
 #   SERVICE_FQDN_OPENMU_8080  domain of the OpenMU admin panel (remove it to keep the
 #                             panel private)
 #   SERVICE_USER_* / SERVICE_PASSWORD_*  database and admin panel credentials,
 #                             shown in the resource's "Environment Variables" tab
 #
-# No game TCP port is published: the browser only talks to the stack over
-# HTTPS/WSS and the stack reaches OpenMU through the internal compose network.
+# No game TCP port is published: the browser only talks to the proxy over
+# HTTPS/WSS and the proxy reaches OpenMU through the internal compose network.
 
 services:
   postgres:
@@ -66,8 +66,13 @@ services:
       # Admin panel session keys: without it every redeploy logs everybody out.
       - adminpanel-keys:/app/data-protection-keys
       - openmu-logs:/app/logs
+    networks:
+      default:
+      openmu-network:
+        aliases:
+          - openmu-server
 
-  stack:
+  proxy:
     # Built and pushed from a dev machine with scripts/publish-image.ps1 (the
     # WASM client is baked in). Pin a <date>-<sha> tag with PROXY_TAG to roll back.
     image: ghcr.io/pedrogmz/openmu-browser-proxy:${PROXY_TAG:-latest}
@@ -77,7 +82,7 @@ services:
       openmu:
         condition: service_started
     environment:
-      SERVICE_FQDN_STACK_8085: ""
+      SERVICE_FQDN_PROXY_8085: ""
       WEB_HOST: 0.0.0.0
       WEB_PORT: 8085
       WS_HOST: 127.0.0.1
@@ -100,3 +105,7 @@ volumes:
   pgdata:
   adminpanel-keys:
   openmu-logs:
+
+networks:
+  openmu-network:
+    external: true

@@ -45,7 +45,7 @@ services:
       - "45980:45980"
     # -autostart is already part of the fork's Dockerfile ENTRYPOINT.
 
-  stack:
+  proxy:
     build:
       context: .
       dockerfile: Dockerfile
