@@ -16,7 +16,17 @@ const browserPath =
 
 const gpuFlags = isWindows
   ? ['--enable-unsafe-webgpu', '--use-gl=angle', '--use-angle=d3d11']
-  : ['--enable-unsafe-webgpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+  : [
+      '--enable-unsafe-webgpu',
+      '--use-angle=swiftshader',
+      '--enable-unsafe-swiftshader',
+      // Without Vulkan, Dawn (Vulkan SwiftShader) and the compositor (GL ANGLE)
+      // share no SharedImage backing: the first frame presented to a WebGPU
+      // canvas fails ("Could not find SharedImageBackingFactory") and every
+      // device of the page is lost.
+      '--enable-features=Vulkan',
+      '--use-vulkan=swiftshader',
+    ];
 
 const extraFlags = (process.env.BROWSER_FLAGS || '').split(' ').filter(Boolean);
 
