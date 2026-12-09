@@ -29,17 +29,8 @@ async function getWsUrl() {
 
 async function main() {
   console.log('Launching Edge for screenshot capture...');
-  const edgePath = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-  const edge = spawn(edgePath, [
-    '--headless=new',
-    '--remote-debugging-port=9222',
-    '--window-size=1280,720',
-    '--enable-unsafe-webgpu',
-    '--use-gl=angle',
-    '--use-angle=d3d11',
-    '--no-sandbox',
-    'about:blank'
-  ], { stdio: 'ignore' });
+  const { browserPath, launchArgs } = require('./browser');
+  const edge = spawn(browserPath, launchArgs(['--window-size=1280,720']), { stdio: 'ignore' });
 
   const wsUrl = await getWsUrl();
   if (!wsUrl) {

@@ -29,16 +29,8 @@ async function getWsUrl() {
 
 async function main() {
   console.log('Launching Edge headless...');
-  const edgePath = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-  const edge = spawn(edgePath, [
-    '--headless=new',
-    '--remote-debugging-port=9222',
-    '--enable-unsafe-webgpu',
-    '--use-gl=angle',
-    '--use-angle=d3d11',
-    '--no-sandbox',
-    'about:blank'
-  ], { stdio: 'ignore' });
+  const { browserPath, launchArgs } = require('./browser');
+  const edge = spawn(browserPath, launchArgs(), { stdio: 'ignore' });
 
   const wsUrl = await getWsUrl();
   if (!wsUrl) {

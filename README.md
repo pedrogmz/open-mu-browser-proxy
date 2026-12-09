@@ -712,6 +712,28 @@ fork's issues and PRs; never open them upstream.
   bakes `public/`, so rebuild `stack` after `build-wasm.ps1` when using the container. The
   `stack` container can be stopped and started again with `docker compose up -d stack`.
 
+### E2E from Linux / Claude Code
+
+The browser scripts under `tests/` take the binary from `BROWSER_PATH` and the
+GPU flags from `tests/browser.js`: Edge + D3D11 on Windows, Chromium +
+SwiftShader on Linux (enough for WebGPU without a GPU). In the Claude container
+the client is reached through a local forward, so `http://localhost:8085` stays
+a secure context (WebGPU requires one):
+
+```dotenv
+FORWARD_PORTS=8085=proxy:8085
+```
+
+Then run, for example, `node tests/test-browser.js`. The scripts drive Chromium
+over CDP on port 9222.
+
+### Publishing dev images
+
+`scripts/publish-image.ps1 -NoLatest -Tags dev` builds and pushes an immutable
+`<stamp>-<sha>` tag plus `dev`, **without** touching `latest`. Use the immutable
+tag as `PROXY_TAG` in the dev stack so a dev build can never be pulled by
+production.
+
 ### Test accounts and in-game testing
 
 - The top menu has a button that logs in with a test account (`test400`; see
