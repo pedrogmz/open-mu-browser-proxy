@@ -78,11 +78,18 @@ git; see [WASM Client](#wasm-client).
 
 ### 2. Start everything
 
+The compose files live in the OpenMU fork,
+[pedrogmz/open-mu](https://github.com/pedrogmz/open-mu), under
+`deploy/kryonmu/`. Check it out next to this repository and start the local
+stack from its root:
+
 ```bash
-docker compose up -d --build
+cd ../open-mu
+docker compose -f deploy/kryonmu/docker-compose.local.yml --env-file ../open-mu-browser-proxy/.env up -d --build
 ```
 
-This starts PostgreSQL, OpenMU and the Node stack (`stack` service). The web
+This starts PostgreSQL, OpenMU (built from the open-mu checkout) and the Node
+stack (`proxy` service, built from this repository). The web
 client and the `/ws` WebSocket proxy share one port: 8085 inside the container,
 published on `127.0.0.1:8085` on the host. That is the address nginx (or a local
 browser) connects to.
@@ -380,8 +387,13 @@ Notes:
 
 ## Docker deployment details
 
-The compose file builds the Node stack from the local `Dockerfile` and runs it
-as the `stack` service.
+The local compose file is `deploy/kryonmu/docker-compose.local.yml` in
+[pedrogmz/open-mu](https://github.com/pedrogmz/open-mu), next to the development
+and production files Coolify deploys. It builds the Node stack from this
+repository's `Dockerfile` and runs it as the `proxy` service. The `docker
+compose` commands below run from the open-mu checkout and need
+`-f deploy/kryonmu/docker-compose.local.yml --env-file ../open-mu-browser-proxy/.env`,
+left out for brevity.
 
 ### Layout
 
@@ -389,11 +401,11 @@ as the `stack` service.
   user, healthcheck on `/healthz`.
 - `.dockerignore`: keeps `.env`, `certs/`, `node_modules`, tests and logs out of
   the image.
-- `docker-compose.yml`: adds `stack` next to `postgres` and `openmu`.
+- `deploy/kryonmu/docker-compose.local.yml` (open-mu): `proxy` next to `postgres` and `openmu`.
 
 ### Networking
 
-- `stack` reaches the connect server at `openmu:44405` and the game servers at
+- `proxy` reaches the connect server at `openmu:44405` and the game servers at
   `openmu:<port>` through the compose network.
 - Port 8085 is published on `127.0.0.1` only, so nginx on the host can proxy to
   it and the LAN cannot bypass nginx.
@@ -405,7 +417,7 @@ as the `stack` service.
   LAN, set it to your reverse proxy only (or keep the default loopback scope).
 
 To access the container directly from the LAN (without nginx), change the port
-mapping in `docker-compose.yml` to:
+mapping in `docker-compose.local.yml` to:
 
 ```yaml
 ports:
@@ -422,12 +434,12 @@ compose publishes 8085 on loopback; the nginx section above works unchanged.
 
 To serve HTTPS directly from the container with mkcert:
 
-1. Mount the certificate directory by uncommenting the `volumes` block in
-   `docker-compose.yml`:
+1. Mount this repository's `certs/` directory by uncommenting the `volumes`
+   block in `docker-compose.local.yml`:
 
    ```yaml
    volumes:
-     - ./certs:/app/certs:ro
+     - ${PROXY_SRC:-../../../open-mu-browser-proxy}/certs:/app/certs:ro
    ```
 
 2. Set in `.env`:
@@ -445,21 +457,21 @@ To serve HTTPS directly from the container with mkcert:
    ```
 
 If nginx is also a container in the same compose network, proxy to
-`http://stack:8085` instead of `127.0.0.1:8085`.
+`http://proxy:8085` instead of `127.0.0.1:8085`.
 
 ### Updating and logs
 
 `public/Main.*` is baked into the image. After replacing the client build:
 
 ```bash
-docker compose build stack
-docker compose up -d stack
+docker compose build proxy
+docker compose up -d proxy
 ```
 
 Logs and health:
 
 ```bash
-docker compose logs -f stack
+docker compose logs -f proxy
 docker compose ps
 ```
 
@@ -589,7 +601,6 @@ The proxy is transparent to encryption. The only exception is the **ConnectionIn
 
 ```
 openmu-browser-stack/
-├── docker-compose.yml          # OpenMU + PostgreSQL
 ├── .env.example                # Configuration template
 ├── package.json
 ├── public/
@@ -659,7 +670,7 @@ create a WebGPU adapter cannot run it. The loader now checks for a WebGPU
 adapter before downloading `Main.data`, and shows these steps instead of a
 console-only failure.
 
-**OpenMU won't start:** `docker compose down -v && docker compose up -d` to clean up and restart.
+**OpenMU won't start:** `docker compose down -v && docker compose up -d` (from the open-mu checkout, see [Docker deployment details](#docker-deployment-details)) to clean up and restart.
 
 **Inventory crashes with `RuntimeError: index out of bounds`:** The client is
 being resolved as the Season 6 GMO client, so OpenMU sends the legacy 12-byte
@@ -698,19 +709,21 @@ fork's issues and PRs; never open them upstream.
 
 - The compose project name is fixed to `open-mu-browser-proxy`, so the containers are
   `open-mu-browser-proxy-postgres-1`, `open-mu-browser-proxy-openmu-1` and
-  `open-mu-browser-proxy-stack-1` (some upstream examples still say
-  `openmu-browser-stack-*`).
+  `open-mu-browser-proxy-proxy-1` (some upstream examples still say
+  `openmu-browser-stack-*`). The compose file is
+  `deploy/kryonmu/docker-compose.local.yml` in the open-mu checkout.
 - Web client: http://localhost:8085 (served from `public/`).
 - Admin panel: http://localhost:8090 (the user gives the login when needed; never store it).
   Stop/Start on its Servers page is how the user tests the in-game auto-reconnect.
 - WS proxy: 7100 internal. PostgreSQL: `localhost:5433`, user/db/password `openmu`.
-- Locally the stack can run as two plain Node processes instead of the `stack` container:
+- Locally the stack can run as two plain Node processes instead of the `proxy` container:
   `node src/web/server.js` (8085, serves `public/` directly, so `build-wasm.ps1` deploys
   need no image rebuild) and `node src/proxy/index.js` (7100). Proxy code changes need that
   process restarted. OpenMU still runs in Docker.
-- `docker compose up -d --build` builds the server from `../open-mu/src`. The `stack` image
-  bakes `public/`, so rebuild `stack` after `build-wasm.ps1` when using the container. The
-  `stack` container can be stopped and started again with `docker compose up -d stack`.
+- `docker compose -f deploy/kryonmu/docker-compose.local.yml up -d --build`, run in the
+  open-mu checkout, builds the server from it and the `proxy` image from this repository.
+  The `proxy` image bakes `public/`, so rebuild `proxy` after `build-wasm.ps1` when using
+  the container. It can be stopped and started again with `docker compose ... up -d proxy`.
 
 ### E2E from Linux / Claude Code
 
@@ -766,7 +779,7 @@ production.
   pointed slot is stale and the drop silently does nothing (it looks like an equip bug but
   isn't).
 - To see whether the client really sent a move, grep
-  `docker logs open-mu-browser-proxy-stack-1` for `C->S ... hex=c3..24` (item move request;
+  `docker logs open-mu-browser-proxy-proxy-1` for `C->S ... hex=c3..24` (item move request;
   the `S->C c3..24` reply is the server's answer).
 - Unequippable items show a red slot / "Strength Requirement (lacking N)" and the client
   refuses the equip without any message.
