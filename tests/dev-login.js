@@ -1,7 +1,7 @@
 // Opens the client in headless Chromium, logs in and enters the world, then keeps
 // the browser running so other CDP scripts (port 9222) can carry on in game.
 //
-//   node tests/dev-login.js [--user test400] [--password 123456] [--character 0]
+//   node tests/dev-login.js [--user test400] [--password test400] [--character 0]
 //                           [--server 0] [--url http://localhost:8085] [--exit]
 //
 // The login itself is the page's own helper, window.muDev.login (public/index.html).
@@ -21,7 +21,7 @@ function arg(name, fallback) {
 const options = {
   url: arg('url', 'http://localhost:8085'),
   user: arg('user', process.env.MU_DEV_USER || 'test400'),
-  password: arg('password', process.env.MU_DEV_PASSWORD || '123456'),
+  password: arg('password', process.env.MU_DEV_PASSWORD || 'test400'),
   character: Number(arg('character', 0)),
   server: Number(arg('server', 0)),
   screenshot: arg('screenshot', path.join(require('os').tmpdir(), 'mu-dev-login.png')),

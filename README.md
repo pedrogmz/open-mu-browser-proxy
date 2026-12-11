@@ -748,7 +748,7 @@ production.
   rejects naming the step that timed out (a wrong password times out at `login`). The
   page holds no credentials.
 - If `test400` is already connected (the user is playing), use `testgm1` or `testgm2`.
-- `testgm2`'s password equals the account name. Don't guess passwords for `testgm`,
+- `test400`'s and `testgm2`'s passwords equal the account name. Don't guess passwords for `testgm`,
   `poisson` or the user's own account.
 
 ### In-game item testing
