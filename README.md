@@ -736,17 +736,20 @@ production.
 
 ### Test accounts and in-game testing
 
-- The top menu has a button that logs in with a test account (`test400`; see
-  `DEV_TEST_ACCOUNT` in `public/index.html`). Agents may use it to test in game (enter a
-  map, teleport, etc.) without asking.
+- There are no login buttons in the page. To get in game quickly, run
+  `node tests/dev-login.js` (defaults: `test400`, server 0, character slot 0; flags
+  `--user`, `--password`, `--character`, `--server`, `--url`, `--exit`). It opens
+  headless Chromium, logs in, enters the world, saves a screenshot and leaves the browser
+  running with CDP on port 9222 for further scripts. Agents may use it to test in game
+  (enter a map, teleport, etc.) without asking.
+- From a browser console (or `Runtime.evaluate` over CDP) the same flow is
+  `await muDev.login({ user, password, character: 0, server: 0 })`, defined in
+  `public/index.html`. It resolves with the protocol state once in the world (61) and
+  rejects naming the step that timed out (a wrong password times out at `login`). The
+  page holds no credentials.
 - If `test400` is already connected (the user is playing), use `testgm1` or `testgm2`.
-- `testgm2`'s password equals the account name. Don't guess passwords for `testgm`,
+- `test400`'s and `testgm2`'s passwords equal the account name. Don't guess passwords for `testgm`,
   `poisson` or the user's own account.
-- When the top-bar buttons don't react in the built-in browser, drive the page's own
-  helpers: `Module._MuWeb_SelectServer(0)`, then
-  `Module.ccall("MuWeb_SubmitLogin","boolean",["string","string"],[user,pw])` (call again
-  if the login form wasn't up yet), then `Module._MuWeb_EnterWorld(0)` once on character
-  select.
 
 ### In-game item testing
 
@@ -757,7 +760,7 @@ production.
   PostgreSQL in `open-mu-browser-proxy-postgres-1` (user/db `openmu`): `data."Item"` rows
   (`ItemStorageId` = `data."Character"."InventoryId"`, `ItemSlot` 7 = wings, inventory
   slots 12–75 = `12 + row*8 + col`), item definition ids are `00000080-000c-XXXX-...`
-  (group 12, number in hex). Log in again with the test button, verify, then restore the
+  (group 12, number in hex). Log in again with `tests/dev-login.js`, verify, then restore the
   rows. Test characters `test400Dk/Elf/Dl` are level 400 third-class.
 - Moving items in automation: hover the target slot before clicking, or the client's
   pointed slot is stale and the drop silently does nothing (it looks like an equip bug but
