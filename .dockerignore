@@ -12,4 +12,3 @@ __pycache__
 deploy
 Dockerfile
 .dockerignore
-docker-compose.yml
