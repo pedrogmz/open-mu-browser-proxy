@@ -389,8 +389,8 @@
       /* ------------------------------------------------------------------ */
       /* In-game HUD                                                        */
       /* ------------------------------------------------------------------ */
-      /* One Kryon bar: the HUD's top buttons (drawn here instead of by the game, see
-         MuWeb_SetTopButtonsExternal) and the local test buttons. */
+      /* One Kryon bar: the HUD's top buttons, drawn here instead of by the game (see
+         MuWeb_SetTopButtonsExternal). */
       #game-controls {
         position: absolute;
         top: 10px;
@@ -418,15 +418,6 @@
         gap: 4px;
       }
       .bar-group[hidden] {
-        display: none;
-      }
-      .bar-divider {
-        width: 1px;
-        align-self: stretch;
-        margin: 2px 4px;
-        background: linear-gradient(180deg, transparent, rgba(141, 116, 75, 0.6), transparent);
-      }
-      .bar-divider[hidden] {
         display: none;
       }
       /* Icon buttons; the title attribute names each one on hover. */
@@ -586,12 +577,6 @@
         <button class="hud-btn" data-top-button="2" title="Inventory" aria-label="Inventory"><svg class="bar-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="9" width="16" height="11" rx="1"/><path d="M4 13h16"/><path d="M8 9V6.5A1.5 1.5 0 0 1 9.5 5h5A1.5 1.5 0 0 1 16 6.5V9"/><path d="M11 13v2h2v-2"/></svg></button>
         <button class="hud-btn" data-top-button="3" title="Friends" aria-label="Friends"><svg class="bar-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="9" r="3"/><circle cx="16.5" cy="10" r="2.5"/><path d="M3.5 19c0-3.3 2.5-5.5 5.5-5.5s5.5 2.2 5.5 5.5"/><path d="M15 14.2c2.9-.4 5.5 1.5 5.5 4.8"/></svg><span class="alert-dot" hidden></span></button>
         <button class="hud-btn" data-top-button="4" title="Menu" aria-label="Menu"><svg class="bar-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button>
-      </div>
-      <div class="bar-divider" id="bar-divider" hidden></div>
-      <div class="bar-group" id="bar-dev">
-        <button class="hud-btn" id="btn-select-server" title="Conectar a Valhalla" aria-label="Conectar a Valhalla"><svg class="bar-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3 6 13h5l-1 8 7-10h-5z"/></svg></button>
-        <button class="hud-btn" id="btn-login" title="Login con la cuenta de pruebas test400" aria-label="Login test400"><svg class="bar-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="12" r="3.5"/><path d="M11.5 12H20M17 12v3M20 12v2.5"/></svg></button>
-        <button class="hud-btn primary" id="btn-world" title="Entrar al mundo con el primer personaje" aria-label="Entrar al mundo"><svg class="bar-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4H20v5.5L10 19.5 6.5 16z"/><path d="M5 14.5 9.5 19M4 20l2.5-2.5"/></svg></button>
       </div>
     </div>
 
@@ -815,8 +800,6 @@
             panel.setAttribute("aria-hidden", "true");
           }
 
-          var controls = byId("game-controls");
-          if (controls) controls.style.display = "flex";
         }
 
         function switchToAssetLoader() {
@@ -1163,42 +1146,131 @@
           focusGameCanvas();
         });
 
-        // Floating control bar actions. The local test account the Auto-Login button uses.
-        var DEV_TEST_ACCOUNT = { user: "test400", password: "123456" };
-        var selectServer = byId("btn-select-server");
-        if (selectServer) {
-          selectServer.addEventListener("click", function () {
-            if (typeof Module !== "undefined" && Module._MuWeb_SelectServer) {
-              console.log("[HUD] Selecting Valhalla (0)...");
-              Module._MuWeb_SelectServer(0);
-            }
+        // Dev helper for agents and local tests (there are no dev buttons in the bar):
+        //   await muDev.login({ user: "test400", password: "123456", character: 0 })
+        // selects the server, logs in and enters the world with the given character
+        // slot. The page holds no credentials; the test accounts are documented in
+        // README.md. It resolves with the final protocol state, or rejects with the
+        // step that timed out (a wrong password just times out at "login").
+        var PROTOCOL = {
+          JOIN_SERVER_SUCCESS: 2,
+          LOG_IN_SUCCESS: 20,
+          CHARACTERS_LIST: 51,
+          REQUEST_JOIN_MAP: 60,
+          JOIN_MAP: 61,
+        };
+        function devSleep(ms) {
+          return new Promise(function (resolve) {
+            window.setTimeout(resolve, ms);
           });
         }
-
-        var login = byId("btn-login");
-        if (login) {
-          login.addEventListener("click", function () {
-            if (typeof Module !== "undefined" && Module.ccall) {
-              console.log("[HUD] Submitting Login (" + DEV_TEST_ACCOUNT.user + ")...");
-              Module.ccall(
-                "MuWeb_SubmitLogin",
-                "boolean",
-                ["string", "string"],
-                [DEV_TEST_ACCOUNT.user, DEV_TEST_ACCOUNT.password],
+        function protocolState() {
+          return typeof Module !== "undefined" && Module._MuWeb_GetProtocolState
+            ? Module._MuWeb_GetProtocolState()
+            : -1;
+        }
+        // Calls `action` (if given) every `retryMs` until `done()` holds.
+        function devStep(name, done, action, timeoutMs, retryMs) {
+          var deadline = Date.now() + timeoutMs;
+          var nextAction = 0;
+          return (function poll() {
+            if (done()) return Promise.resolve();
+            if (Date.now() > deadline) {
+              return Promise.reject(
+                new Error("muDev.login: timeout at '" + name + "' (protocol state " + protocolState() + ")"),
               );
             }
-          });
-        }
-
-        var enterWorld = byId("btn-world");
-        if (enterWorld) {
-          enterWorld.addEventListener("click", function () {
-            if (typeof Module !== "undefined" && Module._MuWeb_EnterWorld) {
-              console.log("[HUD] Entering World with character 0...");
-              Module._MuWeb_EnterWorld(0);
+            if (action && Date.now() >= nextAction) {
+              action();
+              nextAction = Date.now() + retryMs;
             }
-          });
+            return devSleep(250).then(poll);
+          })();
         }
+        window.muDev = {
+          protocolState: protocolState,
+          login: function (options) {
+            var opts = options || {};
+            if (!opts.user || !opts.password) {
+              return Promise.reject(new Error("muDev.login: user and password are required"));
+            }
+            var server = opts.server || 0;
+            var character = opts.character || 0;
+            var timeoutMs = opts.timeoutMs || 30000;
+            console.log("[muDev] login " + opts.user + ", server " + server + ", character " + character);
+            return devStep(
+              "client ready",
+              function () {
+                return state.shellHidden && typeof Module !== "undefined" && !!Module._MuWeb_SelectServer;
+              },
+              null,
+              Math.max(timeoutMs, 180000),
+            )
+              .then(function () {
+                return devStep(
+                  "server",
+                  function () {
+                    return protocolState() >= PROTOCOL.JOIN_SERVER_SUCCESS;
+                  },
+                  function () {
+                    Module._MuWeb_SelectServer(server);
+                  },
+                  timeoutMs,
+                  3000,
+                );
+              })
+              .then(function () {
+                return devStep(
+                  "login",
+                  function () {
+                    return protocolState() >= PROTOCOL.LOG_IN_SUCCESS;
+                  },
+                  function () {
+                    Module.ccall("MuWeb_SubmitLogin", "boolean", ["string", "string"], [opts.user, opts.password]);
+                  },
+                  timeoutMs,
+                  2000,
+                );
+              })
+              .then(function () {
+                return devStep(
+                  "character list",
+                  function () {
+                    return protocolState() >= PROTOCOL.CHARACTERS_LIST;
+                  },
+                  null,
+                  timeoutMs,
+                );
+              })
+              .then(function () {
+                return devStep(
+                  "enter world",
+                  function () {
+                    return protocolState() >= PROTOCOL.REQUEST_JOIN_MAP;
+                  },
+                  function () {
+                    Module._MuWeb_EnterWorld(character);
+                  },
+                  timeoutMs,
+                  2000,
+                );
+              })
+              .then(function () {
+                return devStep(
+                  "map",
+                  function () {
+                    return protocolState() === PROTOCOL.JOIN_MAP;
+                  },
+                  null,
+                  timeoutMs,
+                );
+              })
+              .then(function () {
+                console.log("[muDev] in world");
+                return protocolState();
+              });
+          },
+        };
 
         // The HUD's top buttons live in this bar: the game hides its own row while the page
         // polls their state (UI/HUD/WebTopButtons.cpp in the client).
@@ -1218,15 +1290,16 @@
         function syncTopBar() {
           if (typeof Module === "undefined" || !Module._MuWeb_TopButtonsState) return;
           Module._MuWeb_SetTopButtonsExternal(1);
-          var state = Module._MuWeb_TopButtonsState();
-          var inWorld = (state & TOP_STATE_SHOWN) !== 0;
+          var topState = Module._MuWeb_TopButtonsState();
+          var inWorld = (topState & TOP_STATE_SHOWN) !== 0;
           byId("bar-game").hidden = !inWorld;
-          byId("bar-divider").hidden = !inWorld;
+          // The bar holds only the game's buttons: hide it on login and character select.
+          byId("game-controls").style.display = inWorld && state.shellHidden ? "flex" : "none";
           topButtons.forEach(function (button) {
             var index = Number(button.getAttribute("data-top-button"));
-            button.classList.toggle("is-open", (state & TOP_STATE_OPEN_BITS[index]) !== 0);
+            button.classList.toggle("is-open", (topState & TOP_STATE_OPEN_BITS[index]) !== 0);
             var dot = button.querySelector(".alert-dot");
-            if (dot) dot.hidden = (state & TOP_STATE_ALERT_BITS[index]) === 0;
+            if (dot) dot.hidden = (topState & TOP_STATE_ALERT_BITS[index]) === 0;
           });
         }
         setInterval(syncTopBar, TOP_BAR_POLL_MS);

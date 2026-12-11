@@ -25,4 +25,6 @@ node tests/test-browser.js     # E2E con Chromium headless
 Los scripts E2E usan `tests/browser.js`: Edge/D3D11 en Windows, Chromium +
 SwiftShader en Linux (WebGPU sin GPU), con `BROWSER_PATH`/`BROWSER_FLAGS` como
 override. Hablan con el navegador por CDP en el puerto 9222, asi que ejecuta uno
-cada vez. Cuenta de prueba: `test400` / `123456`.
+cada vez. Cuenta de prueba: `test400` / `123456`. Para entrar al juego:
+`node tests/dev-login.js [--user ... --password ... --character N]` (o
+`muDev.login({...})` en la consola de la pagina); detalles en el README.
