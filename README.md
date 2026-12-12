@@ -126,11 +126,11 @@ npm run serve   # Web server on port 8085
 
 ## HTTPS / playing from another device
 
-The WASM client renders through WebGPU. Browsers only expose WebGPU in a
-**secure context**, and they only treat `localhost` / `127.0.0.1` as secure.
-Opening `http://192.168.x.x:8085` from another machine (for example Safari on
-a Mac) leaves `navigator.gpu` undefined, so the client fails with
-`Requesting WebGPU adapter failed!` / `SDL_gpu renderer init failed.`
+The WASM client renders through WebGPU, or WebGL2 when WebGPU is missing.
+Browsers only expose WebGPU in a **secure context**, and they only treat
+`localhost` / `127.0.0.1` as secure. Opening `http://192.168.x.x:8085` from
+another machine (for example Safari on a Mac) leaves `navigator.gpu` undefined,
+so the client falls back to WebGL2, which is slower and lacks FSR upscaling.
 
 Serve the stack over HTTPS and WSS instead:
 
@@ -665,10 +665,12 @@ and `chrome://flags/#enable-unsafe-webgpu`. The
 `powerPreference option is currently ignored` warning on Windows is harmless:
 Chrome always uses the laptop's integrated GPU.
 
-This client is WebGPU-only and has no WebGL fallback, so hardware that cannot
-create a WebGPU adapter cannot run it. The loader now checks for a WebGPU
-adapter before downloading `Main.data`, and shows these steps instead of a
-console-only failure.
+Before downloading `Main.data`, the loader looks for a WebGPU core adapter, then
+a compatibility-mode one, then WebGL2. The same client build runs on all three:
+on WebGL2 it starts with `SDL_GPU_DRIVER=webgl`, and the console shows
+`[OpenMU] Using WebGL2 (...)` with the reason. Only a browser with none of them
+gets an error, with these steps. `?compat=1` skips the core adapter and
+`?webgl=1` skips WebGPU, to try those paths on any machine.
 
 **OpenMU won't start:** `docker compose down -v && docker compose up -d` (from the open-mu checkout, see [Docker deployment details](#docker-deployment-details)) to clean up and restart.
 
