@@ -3,7 +3,6 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta name="mu-webgl-client-url" content="" />
     <title>OpenMU Browser Stack - WebMU</title>
     <link rel="preload" as="image" href="loading_screen.jpg" />
     <style>
@@ -1070,12 +1069,10 @@
           printErr: function (text) {
             console.error(text);
             handleClientLog(text);
-            if (
-              text.indexOf("requestAdapter returned null") >= 0 ||
-              text.indexOf("Requesting WebGPU adapter failed") >= 0
-            ) {
-              showWebGpuError(
-                "WebGPU no pudo crear un adaptador durante el arranque del cliente.",
+            // A WebGPU adapter failing at startup is not fatal: SDL then tries WebGL2. Only no device at all is.
+            if (text.indexOf("SDL_gpu -- device creation failed") >= 0) {
+              showGpuError(
+                "El cliente no pudo crear un dispositivo gráfico (ni WebGPU ni WebGL2).",
               );
             }
           },
@@ -1305,58 +1302,48 @@
         setInterval(syncTopBar, TOP_BAR_POLL_MS);
 
         // ------------------------------------------------------------------
-        // WebGPU preflight + dynamic client bootstrap
+        // Graphics preflight + dynamic client bootstrap
         // ------------------------------------------------------------------
-        // Do not download Main.data.js until we know the browser can create a
-        // WebGPU adapter. The client can fall back to WebGPU compatibility mode
-        // (D3D11/GLES-class hardware), but it still has no WebGL renderer; failing
-        // early avoids a ~800 MB download on unsupported GPUs.
-        var forceCompat =
-          new URLSearchParams(window.location.search).get("compat") === "1";
+        // Do not download Main.data.js until we know the browser can draw the
+        // client: WebGPU core, then WebGPU compatibility mode (D3D11/GLES-class
+        // hardware), then WebGL2. One client build covers all three; failing
+        // early avoids a ~800 MB download when none is available.
+        // ?compat=1 skips the core adapter; ?webgl=1 skips WebGPU altogether.
+        var query = new URLSearchParams(window.location.search);
+        var forceCompat = query.get("compat") === "1";
+        var forceWebGL = query.get("webgl") === "1";
         window.MU_WEBGPU_COMPAT = forceCompat;
 
-        // A separate WebGL client can be configured here (or by setting
-        // window.MU_WEBGL_CLIENT_URL before this script runs). Leave it empty
-        // to show the unsupported message instead of redirecting.
-        var webglClientUrl =
-          window.MU_WEBGL_CLIENT_URL ||
-          (document.querySelector('meta[name="mu-webgl-client-url"]') || {}).content ||
-          "";
-
-        function redirectToWebGL(reason) {
-          if (!webglClientUrl) return false;
-
-          var target;
-          try {
-            target = new URL(webglClientUrl, window.location.href);
-          } catch (error) {
-            console.error(
-              "[OpenMU] Invalid WebGL client URL",
-              webglClientUrl,
-              error,
-            );
-            return false;
-          }
-
-          if (target.href === window.location.href) return false;
-
-          console.warn(
-            "[OpenMU] WebGPU unavailable (" +
-              reason +
-              "); redirecting to the WebGL client: " +
-              target.href,
-          );
-          window.location.replace(target.href);
-          return true;
-        }
-
-        function showWebGpuError(detail) {
+        function showGpuError(detail) {
           showLoaderError(
             detail +
-              " Comprueba el diagnóstico de WebGPU de tu navegador, " +
-              "activa la aceleración gráfica, actualiza los drivers de la GPU y reinicia. " +
-              "Este cliente necesita WebGPU (core o compatibility mode).",
+              " Activa la aceleración gráfica del navegador, actualiza los drivers de la GPU y reinicia. " +
+              "Este cliente necesita WebGPU o WebGL2, y abrirse por HTTPS o localhost.",
           );
+        }
+
+        function hasWebGL2() {
+          try {
+            var gl = document.createElement("canvas").getContext("webgl2");
+            if (!gl) return false;
+            var lose = gl.getExtension("WEBGL_lose_context");
+            if (lose) lose.loseContext();
+            return true;
+          } catch (error) {
+            console.error("[OpenMU] WebGL2 check failed", error);
+            return false;
+          }
+        }
+
+        // SDL would reach WebGL2 by itself once WebGPU fails, but naming the
+        // driver skips that attempt. Main.js reads ENV, a global it creates, so
+        // the variable is set from preRun rather than Module.ENV.
+        function loadWebGLClient(reason) {
+          console.warn("[OpenMU] Using WebGL2 (" + reason + ")");
+          Module.preRun = (Module.preRun || []).concat(function () {
+            ENV.SDL_GPU_DRIVER = "webgl";
+          });
+          loadClient();
         }
 
         function loadScript(src, onLoad, onError) {
@@ -1403,28 +1390,28 @@
           );
         }
 
-        async function checkWebGpu() {
+        function fallBackToWebGL(reason) {
+          if (hasWebGL2()) {
+            loadWebGLClient(reason);
+            return;
+          }
+          showGpuError(
+            "Tu navegador no tiene WebGPU ni WebGL2 disponibles. Usa Chrome, Edge, Firefox o Safari actualizados.",
+          );
+        }
+
+        async function checkGraphics() {
           var phase = byId("mu-loader-phase");
-          if (phase) phase.textContent = "Comprobando WebGPU";
+          if (phase) phase.textContent = "Comprobando la GPU";
 
-          if (!navigator.gpu) {
-            if (!forceCompat && redirectToWebGL("navigator.gpu missing")) return;
-            showWebGpuError(
-              "Tu navegador no expone WebGPU. Usa Chrome/Edge actualizados o Safari 26+, y abre el juego por HTTPS o localhost.",
-            );
+          if (forceWebGL) {
+            fallBackToWebGL("?webgl=1");
             return;
           }
-
-          if (typeof navigator.gpu.requestAdapter !== "function") {
-            if (!forceCompat && redirectToWebGL("requestAdapter missing")) return;
-            showWebGpuError(
-              "Tu navegador no permite solicitar un adaptador WebGPU.",
-            );
+          if (!navigator.gpu || typeof navigator.gpu.requestAdapter !== "function") {
+            fallBackToWebGL("no WebGPU in this browser");
             return;
           }
-
-          var coreError = null;
-          var compatError = null;
 
           if (!forceCompat) {
             try {
@@ -1435,7 +1422,7 @@
                 return;
               }
             } catch (error) {
-              coreError = error;
+              console.error("[OpenMU] WebGPU core adapter check failed", error);
             }
           }
 
@@ -1450,30 +1437,13 @@
               return;
             }
           } catch (error) {
-            compatError = error;
+            console.error("[OpenMU] WebGPU compatibility adapter check failed", error);
           }
 
-          if (coreError) {
-            console.error("[OpenMU] WebGPU core adapter check failed", coreError);
-          }
-          if (compatError) {
-            console.error(
-              "[OpenMU] WebGPU compatibility adapter check failed",
-              compatError,
-            );
-          }
-          if (
-            !forceCompat &&
-            redirectToWebGL("no core or compatibility adapter")
-          ) {
-            return;
-          }
-          showWebGpuError(
-            "WebGPU no encontró una GPU compatible (ni core ni compatibility mode).",
-          );
+          fallBackToWebGL("no WebGPU core or compatibility adapter");
         }
 
-        checkWebGpu();
+        checkGraphics();
       })();
     </script>
   </body>
