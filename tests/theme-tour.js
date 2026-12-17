@@ -137,7 +137,7 @@ async function main() {
     for (const [key, name] of WINDOWS) {
       if (only && !only.includes(key)) continue;
       await press(key);
-      await sleep(1800);
+      await sleep(3000); // docked windows slide in: wait for the end of the animation
       await capture(name);
       await press(key);
       await sleep(800);
