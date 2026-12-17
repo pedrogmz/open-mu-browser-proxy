@@ -1079,7 +1079,12 @@
 
           setStatus: function (text) {
             if (!text) return;
-            console.log("[STATUS]", text);
+
+            // Download progress arrives many times per second: it goes to the
+            // loader UI only, not to the console.
+            if (text.indexOf("Downloading data") !== 0) {
+              console.log("[STATUS]", text);
+            }
 
             if (text.indexOf("Downloading data") === 0) {
               var match = /\((\d+)\s*\/\s*(\d+)\)/.exec(text);

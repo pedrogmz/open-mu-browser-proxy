@@ -225,3 +225,80 @@ test("other methods are rejected", async () => {
   assert.equal(res.headers.get("allow"), "GET, HEAD");
   await res.arrayBuffer();
 });
+
+// Precompressed copies (scripts/precompress.js). http.get sends no
+// Accept-Encoding of its own, so each test states exactly what it accepts.
+function rawGet(name, headers = {}) {
+  const http = require("node:http");
+  return new Promise((resolve, reject) => {
+    http
+      .get(urlFor(name), { headers }, (res) => {
+        const chunks = [];
+        res.on("data", (chunk) => chunks.push(chunk));
+        res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
+      })
+      .on("error", reject);
+  });
+}
+
+function writeBrotli(name, mtimeSeconds) {
+  const zlib = require("node:zlib");
+  const original = fs.readFileSync(path.join(publicDir, name));
+  writeAsset(`${name}.br`, zlib.brotliCompressSync(original), mtimeSeconds);
+  return original;
+}
+
+test("a current .br copy is served to clients that accept br", async () => {
+  const zlib = require("node:zlib");
+  writeAsset("brotli.wasm", "wasm bytes\n".repeat(500));
+  const original = writeBrotli("brotli.wasm");
+
+  const res = await rawGet("brotli.wasm", { "Accept-Encoding": "gzip, deflate, br" });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers["content-encoding"], "br");
+  assert.equal(res.headers["content-type"], "application/wasm");
+  assert.equal(res.headers.vary, "Accept-Encoding");
+  assert.equal(Number(res.headers["content-length"]), res.body.length);
+  assert.ok(res.body.length < original.length);
+  assert.deepEqual(zlib.brotliDecompressSync(res.body), original);
+
+  // Revalidating the compressed copy costs a 304.
+  const again = await rawGet("brotli.wasm", { "Accept-Encoding": "br", "If-None-Match": res.headers.etag });
+  assert.equal(again.status, 304);
+  assert.equal(again.body.length, 0);
+});
+
+test("clients without br get the plain file, under another tag", async () => {
+  writeAsset("plain.wasm", "plain bytes\n".repeat(500));
+  const original = writeBrotli("plain.wasm");
+
+  const br = await rawGet("plain.wasm", { "Accept-Encoding": "br" });
+  for (const encoding of [undefined, "gzip", "br;q=0, gzip"]) {
+    const res = await rawGet("plain.wasm", encoding ? { "Accept-Encoding": encoding } : {});
+    assert.equal(res.headers["content-encoding"], undefined, `Accept-Encoding: ${encoding}`);
+    assert.equal(res.headers.vary, "Accept-Encoding");
+    assert.deepEqual(res.body, original);
+    assert.notEqual(res.headers.etag, br.headers.etag);
+  }
+
+  // A tag of the compressed copy does not validate the plain one.
+  const plain = await rawGet("plain.wasm", { "If-None-Match": br.headers.etag });
+  assert.equal(plain.status, 200);
+});
+
+test("a .br copy older than its file is ignored", async () => {
+  const past = Math.floor(Date.now() / 1000) - 600;
+  writeAsset("stale.wasm", "old bytes\n".repeat(500), past - 60);
+  writeBrotli("stale.wasm", past - 60);
+  writeAsset("stale.wasm", "new bytes\n".repeat(500), past);
+
+  const res = await rawGet("stale.wasm", { "Accept-Encoding": "br" });
+  assert.equal(res.headers["content-encoding"], undefined);
+  assert.equal(res.body.toString(), "new bytes\n".repeat(500));
+});
+
+test("files without a .br copy do not vary on Accept-Encoding", async () => {
+  const res = await rawGet("Main.data", { "Accept-Encoding": "br" });
+  assert.equal(res.headers["content-encoding"], undefined);
+  assert.equal(res.headers.vary, undefined);
+});

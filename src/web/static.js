@@ -70,6 +70,31 @@ function isNotModified(req, stats, etag) {
   return false;
 }
 
+// True when Accept-Encoding lists br without q=0 (RFC 9110 12.5.3). A bare
+// "*" is not taken as br: clients that send it rarely mean it.
+function acceptsBrotli(req) {
+  const header = req.headers["accept-encoding"];
+  if (typeof header !== "string") {
+    return false;
+  }
+  return header.split(",").some((part) => {
+    const [coding, ...params] = part.trim().toLowerCase().split(";");
+    if (coding.trim() !== "br") {
+      return false;
+    }
+    const q = params.map((p) => p.trim()).find((p) => p.startsWith("q="));
+    return !q || Number(q.slice(2)) > 0;
+  });
+}
+
+// The precompressed copy written by scripts/precompress.js, when there is one
+// that is not older than the file itself (a stale copy is ignored).
+function brotliVariant(fullPath, stats, callback) {
+  fs.stat(`${fullPath}.br`, (err, brStats) => {
+    callback(!err && brStats.isFile() && brStats.mtimeMs >= stats.mtimeMs ? brStats : null);
+  });
+}
+
 function sendError(res, status, message, extraHeaders = {}) {
   res.writeHead(status, {
     "Content-Type": "text/plain; charset=utf-8",
@@ -113,41 +138,55 @@ function createStaticHandler(publicDir) {
         return;
       }
 
-      const etag = computeEtag(stats);
-      const validators = {
-        "Cache-Control": cacheControlFor(filePath),
-        ETag: etag,
-        "Last-Modified": stats.mtime.toUTCString(),
-      };
+      brotliVariant(fullPath, stats, (brStats) => {
+        const useBrotli = brStats !== null && acceptsBrotli(req);
+        // The compressed body is a different representation, so it gets its
+        // own tag; a cached copy of one is never revalidated as the other.
+        const etag = useBrotli ? computeEtag(stats).replace(/"$/, '-br"') : computeEtag(stats);
+        const validators = {
+          "Cache-Control": cacheControlFor(filePath),
+          ETag: etag,
+          "Last-Modified": stats.mtime.toUTCString(),
+        };
+        // Caches must key on Accept-Encoding whenever the answer depends on it.
+        if (brStats !== null) {
+          validators.Vary = "Accept-Encoding";
+        }
 
-      if (isNotModified(req, stats, etag)) {
-        res.writeHead(304, validators);
-        res.end();
-        return;
-      }
+        if (isNotModified(req, stats, etag)) {
+          res.writeHead(304, validators);
+          res.end();
+          return;
+        }
 
-      res.writeHead(200, {
-        ...validators,
-        "Content-Type":
-          MIME_TYPES[path.extname(fullPath).toLowerCase()] ||
-          "application/octet-stream",
-        "Content-Length": stats.size,
+        const headers = {
+          ...validators,
+          "Content-Type":
+            MIME_TYPES[path.extname(fullPath).toLowerCase()] ||
+            "application/octet-stream",
+          "Content-Length": useBrotli ? brStats.size : stats.size,
+        };
+        if (useBrotli) {
+          headers["Content-Encoding"] = "br";
+        }
+        res.writeHead(200, headers);
+
+        if (req.method === "HEAD") {
+          res.end();
+          return;
+        }
+
+        const stream = fs.createReadStream(useBrotli ? `${fullPath}.br` : fullPath);
+        stream.on("error", () => res.destroy());
+        stream.pipe(res);
       });
-
-      if (req.method === "HEAD") {
-        res.end();
-        return;
-      }
-
-      const stream = fs.createReadStream(fullPath);
-      stream.on("error", () => res.destroy());
-      stream.pipe(res);
     });
   };
 }
 
 module.exports = {
   createStaticHandler,
+  acceptsBrotli,
   computeEtag,
   CACHE_CONTROL,
   IMMUTABLE_CACHE_CONTROL,

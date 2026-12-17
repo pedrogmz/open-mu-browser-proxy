@@ -17,7 +17,8 @@ COPY --chown=node:node package.json package-lock.json ./
 RUN npm ci --omit=dev && chown -R node:node node_modules
 
 # Layers go from least to most frequently changed:
-# 1. Game data buckets (~750 MB). Only rebuilt when Data/ or fonts/ change.
+# 1. Game data buckets (~880 MB) and their precompressed .br copies (~460 MB),
+#    served with Content-Encoding: br. Only rebuilt when Data/ or fonts/ change.
 COPY --chown=node:node public/assets ./public/assets
 # 2. Compiled client (Main.wasm ~27 MB, Main.js, Main.data) and page files.
 COPY --chown=node:node public ./public
