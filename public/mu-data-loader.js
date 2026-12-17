@@ -5,7 +5,10 @@
 // global `Module`: a preRun hook holds a run dependency until every bucket is
 // mounted, so the game never runs against missing assets. Progress goes
 // through Module.setStatus("Downloading data... (loaded/total)") together
-// with Main.data.js, so the existing loader UI keeps working.
+// with Main.data.js, so the existing loader UI keeps working. When the
+// manifest gives a bucket's br_bytes and the server sends it brotli-encoded,
+// its progress is counted in transferred (compressed) bytes: the browser hands
+// over decoded bytes, so they are scaled down to br_bytes.
 //
 // Bucket files are content-addressed (data-<sha256>.data) and served as
 // immutable, so a reload reuses every unchanged bucket from the HTTP cache.
@@ -67,6 +70,7 @@
   async function fetchOnce(bucket, url, cacheMode) {
     var progress = Module.dataFileDownloads[bucket.file];
     progress.loaded = 0;
+    var scale = 1;
     var controller = new AbortController();
     var timer = setTimeout(function () {
       controller.abort();
@@ -81,6 +85,12 @@
     try {
       var response = await fetch(url, { signal: controller.signal, cache: cacheMode });
       if (!response.ok) throw new Error(response.status + " " + url);
+      // Count the bytes that cross the network: br_bytes for a brotli
+      // response, the plain size otherwise (no .br on the server, or a copy
+      // cached before there was one).
+      var encoded = (response.headers.get("Content-Encoding") || "").toLowerCase() === "br";
+      progress.total = encoded && bucket.br_bytes ? bucket.br_bytes : bucket.bytes;
+      scale = progress.total / bucket.bytes;
       var data = new Uint8Array(bucket.bytes);
       var offset = 0;
       var reader = response.body.getReader();
@@ -93,7 +103,7 @@
         }
         data.set(chunk.value, offset);
         offset += chunk.value.length;
-        progress.loaded = offset;
+        progress.loaded = Math.round(offset * scale);
         reportProgress();
       }
       if (offset !== data.length) {
@@ -161,7 +171,8 @@
   async function loadAll(manifest) {
     var buckets = manifest.buckets;
     for (var i = 0; i < buckets.length; i++) {
-      Module.dataFileDownloads[buckets[i].file] = { loaded: 0, total: buckets[i].bytes };
+      // Assume the compressed copy until the response says otherwise.
+      Module.dataFileDownloads[buckets[i].file] = { loaded: 0, total: buckets[i].br_bytes || buckets[i].bytes };
     }
     reportProgress();
 
@@ -195,9 +206,14 @@
     }
     var started = performance.now();
     return loadAll(manifest).then(function () {
+      var transferred = 0;
+      for (var i = 0; i < manifest.buckets.length; i++) {
+        transferred += Module.dataFileDownloads[manifest.buckets[i].file].total;
+      }
       console.log(
         "[data] " + manifest.buckets.length + " buckets, " + manifest.file_count + " files, " +
-          (manifest.total_bytes / 1048576).toFixed(1) + " MB in " +
+          (manifest.total_bytes / 1048576).toFixed(1) + " MB (" +
+          (transferred / 1048576).toFixed(1) + " MB transferred) in " +
           ((performance.now() - started) / 1000).toFixed(1) + "s",
       );
       return manifest;

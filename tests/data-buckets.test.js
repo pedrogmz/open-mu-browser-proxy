@@ -9,7 +9,7 @@ const os = require("node:os");
 const path = require("node:path");
 const vm = require("node:vm");
 
-const { buildBuckets, MANIFEST_NAME } = require("../scripts/build-data-buckets");
+const { buildBuckets, compressBuckets, parseArgs, MANIFEST_NAME } = require("../scripts/build-data-buckets");
 
 const LOADER = path.join(__dirname, "..", "public", "mu-data-loader.js");
 const KB = 1024;
@@ -140,7 +140,7 @@ test("a file bigger than the maximum gets a bucket of its own", () => {
 });
 
 // Runs public/mu-data-loader.js against a fake Emscripten Module.
-async function runLoader(out, { failFirst = new Set() } = {}) {
+async function runLoader(out, { failFirst = new Set(), encoding = null } = {}) {
   const fsFiles = new Map();
   const dirs = new Set();
   const dependencies = new Set();
@@ -171,7 +171,9 @@ async function runLoader(out, { failFirst = new Set() } = {}) {
       throw new TypeError("Failed to fetch");
     }
     if (!fs.existsSync(file)) return new Response("Not found", { status: 404 });
-    return new Response(fs.readFileSync(file));
+    // Like a browser, hand over decoded bytes and keep the Content-Encoding.
+    const headers = encoding && url.endsWith(".data") ? { "Content-Encoding": encoding } : {};
+    return new Response(fs.readFileSync(file), { headers });
   }
 
   const context = {
@@ -231,4 +233,65 @@ test("without a manifest the loader steps aside", async () => {
 
 test("the manifest name is stable", () => {
   assert.equal(MANIFEST_NAME, "data-manifest.json");
+});
+
+test("--exclude leaves matching files out of every bucket", () => {
+  const source = tempDir("mu-src-");
+  fs.mkdirSync(path.join(source, "fonts"));
+  for (const name of ["Keep-Regular.otf", "NotoSansJP-Regular.otf", "NotoSansSC-Bold.otf", "NotoSansSC-LICENSE"]) {
+    fs.writeFileSync(path.join(source, "fonts", name), name);
+  }
+  const options = parseArgs(["--out", tempDir("mu-out-"), "--add", `${source}@/`,
+    "--exclude", "/fonts/NotoSansJP-*", "--exclude", "/fonts/NotoSansSC-*"]);
+  const { manifest } = buildBuckets(options);
+  const targets = manifest.buckets.flatMap((bucket) => bucket.files.map(([target]) => target));
+  assert.deepEqual(targets, ["/fonts/Keep-Regular.otf"]);
+
+  // * stays within one path segment.
+  const nested = buildBuckets({ ...options, out: tempDir("mu-out-"), exclude: ["/*-Regular.otf"] }).manifest;
+  assert.equal(nested.file_count, 4);
+});
+
+test("--brotli writes a decodable .br per bucket and pruning keeps it", async () => {
+  const zlib = require("node:zlib");
+  const source = tempDir("mu-src-");
+  makeTree(source, 120);
+  const out = tempDir("mu-out-");
+  const { manifest } = build(source, out);
+  assert.equal((await compressBuckets(manifest, out, { quality: 1 })).compressed, manifest.buckets.length);
+  for (const bucket of manifest.buckets) {
+    const br = fs.readFileSync(path.join(out, `${bucket.file}.br`));
+    assert.deepEqual(zlib.brotliDecompressSync(br), fs.readFileSync(path.join(out, bucket.file)));
+  }
+
+  // A rebuild of the same input keeps every copy; a second pass compresses nothing.
+  build(source, out);
+  assert.equal((await compressBuckets(manifest, out, { quality: 1 })).compressed, 0);
+
+  // Buckets that leave the manifest take their .br with them.
+  fs.rmSync(path.join(source, "dir0"), { recursive: true });
+  const rebuilt = build(source, out).manifest;
+  const keep = new Set(rebuilt.buckets.map((bucket) => bucket.file));
+  for (const entry of fs.readdirSync(out)) {
+    if (entry.endsWith(".br")) assert.ok(keep.has(entry.slice(0, -3)), `stale ${entry}`);
+  }
+});
+
+test("with br_bytes the loader counts transferred bytes", async () => {
+  const source = tempDir("mu-src-");
+  makeTree(source, 120);
+  const out = tempDir("mu-out-");
+  const { manifest } = build(source, out);
+  await compressBuckets(manifest, out, { quality: 1 });
+  const written = JSON.parse(fs.readFileSync(path.join(out, MANIFEST_NAME), "utf8"));
+  const brTotal = written.buckets.reduce((sum, bucket) => sum + bucket.br_bytes, 0);
+  assert.ok(brTotal > 0 && written.buckets.every((bucket) => bucket.br_bytes > 0));
+
+  const compressed = await runLoader(out, { encoding: "br" });
+  assert.equal(compressed.fsFiles.size, sourceFiles(source).size);
+  assert.equal(compressed.statuses.at(-1), `Downloading data... (${brTotal}/${brTotal})`);
+
+  // A server (or cached copy) without br: the plain sizes.
+  const plain = await runLoader(out);
+  assert.equal(plain.statuses.at(-1), `Downloading data... (${written.total_bytes}/${written.total_bytes})`);
 });

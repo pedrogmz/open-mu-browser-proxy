@@ -2,7 +2,8 @@
 // Packs game asset trees into content-addressed buckets plus a manifest.
 //
 //   node scripts/build-data-buckets.js --out public/assets \
-//     --add path/to/src/bin/Data@/Data --add path/to/src/bin/fonts@/fonts
+//     --add path/to/src/bin/Data@/Data --add path/to/src/bin/fonts@/fonts \
+//     [--exclude "/fonts/NotoSansJP-*"] [--brotli]
 //
 // Each bucket is the plain concatenation of the files it holds, written as
 // data-<sha256 prefix>.data. data-manifest.json lists every bucket with its
@@ -15,18 +16,25 @@
 // --max-mb. Editing a file therefore changes its own bucket; adding or
 // resizing a file can also move the next boundary, but the split realigns at
 // the following hash cut instead of shifting every later bucket.
+//
+// --exclude leaves out the files whose mounted path matches a pattern (* and ?
+// wildcards, * stays within one path segment). --brotli writes a precompressed
+// data-<hash>.data.br next to each bucket that lacks one, and records its size
+// as the bucket's br_bytes in the manifest; src/web/static.js
+// serves it to browsers that accept br, which cuts the transfer roughly in half.
 
+const { precompressFile } = require("./precompress");
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 
 const MANIFEST_NAME = "data-manifest.json";
-const BUCKET_PATTERN = /^data-[0-9a-f]{20}\.data$/;
+const BUCKET_PATTERN = /^data-[0-9a-f]{20}\.data(\.br)?$/;
 const MB = 1024 * 1024;
 const DEFAULTS = { minBytes: 20 * MB, maxBytes: 32 * MB, cutModulus: 64 };
 
 function parseArgs(argv) {
-  const options = { sources: [], out: null, minMb: null, maxMb: null, prune: true };
+  const options = { sources: [], out: null, minMb: null, maxMb: null, prune: true, exclude: [], brotli: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const next = () => {
@@ -46,12 +54,16 @@ function parseArgs(argv) {
       options.maxMb = Number(next());
     } else if (arg === "--no-prune") {
       options.prune = false;
+    } else if (arg === "--exclude") {
+      options.exclude.push(next());
+    } else if (arg === "--brotli") {
+      options.brotli = true;
     } else {
       throw new Error(`Unknown argument: ${arg}`);
     }
   }
   if (!options.out || options.sources.length === 0) {
-    throw new Error("Usage: build-data-buckets.js --out <dir> --add <dir>@<mount> [--add ...] [--min-mb 20] [--max-mb 32] [--no-prune]");
+    throw new Error("Usage: build-data-buckets.js --out <dir> --add <dir>@<mount> [--add ...] [--exclude <pattern> ...] [--min-mb 20] [--max-mb 32] [--no-prune] [--brotli]");
   }
   return options;
 }
@@ -61,8 +73,19 @@ function normalizeMount(mount) {
   return clean === "/" ? "" : clean;
 }
 
-// Every regular file under the sources, as { source, target, size }.
-function collectFiles(sources) {
+// "/fonts/Noto*" -> a RegExp over the whole mounted path.
+function excludePattern(glob) {
+  const body = glob
+    .split("")
+    .map((ch) => (ch === "*" ? "[^/]*" : ch === "?" ? "[^/]" : ch.replace(/[\\^$.|+()[\]{}]/g, "\\$&")))
+    .join("");
+  return new RegExp(`^${body}$`);
+}
+
+// Every regular file under the sources, as { source, target, size }, minus
+// the ones matching an exclude pattern.
+function collectFiles(sources, exclude = []) {
+  const excluded = exclude.map(excludePattern);
   const files = [];
   const seen = new Map();
   for (const { dir, mount } of sources) {
@@ -77,6 +100,7 @@ function collectFiles(sources) {
           walk(full, relPath);
         } else if (entry.isFile()) {
           const target = `${base}/${relPath}`;
+          if (excluded.some((pattern) => pattern.test(target))) continue;
           if (seen.has(target)) {
             throw new Error(`Two sources map to ${target}: ${seen.get(target)} and ${full}`);
           }
@@ -131,7 +155,7 @@ function buildBuckets(options) {
   const outDir = path.resolve(options.out);
   fs.mkdirSync(outDir, { recursive: true });
 
-  const files = collectFiles(options.sources);
+  const files = collectFiles(options.sources, options.exclude);
   const cutModulus = options.cutModulus || DEFAULTS.cutModulus;
   const plan = planBuckets(files, { minBytes, maxBytes, cutModulus });
   const manifest = { format: 1, total_bytes: 0, file_count: files.length, buckets: [] };
@@ -149,6 +173,8 @@ function buildBuckets(options) {
     // Content-addressed: an existing file with this name already holds these
     // bytes. Leaving it untouched keeps its mtime, and so its ETag, stable.
     if (!fs.existsSync(target) || fs.statSync(target).size !== data.length) {
+      // A precompressed copy of the old bytes would no longer match.
+      fs.rmSync(`${target}.br`, { force: true });
       writeAtomic(target, data);
       written++;
     }
@@ -167,7 +193,7 @@ function buildBuckets(options) {
   if (options.prune) {
     const keep = new Set(manifest.buckets.map((bucket) => bucket.file));
     for (const entry of fs.readdirSync(outDir)) {
-      if (BUCKET_PATTERN.test(entry) && !keep.has(entry)) {
+      if (BUCKET_PATTERN.test(entry) && !keep.has(entry.replace(/\.br$/, ""))) {
         fs.unlinkSync(path.join(outDir, entry));
         removed++;
       }
@@ -177,10 +203,32 @@ function buildBuckets(options) {
   return { manifest, written, removed, outDir };
 }
 
-if (require.main === module) {
-  try {
-    const started = Date.now();
-    const { manifest, written, removed, outDir } = buildBuckets(parseArgs(process.argv.slice(2)));
+// Writes data-<hash>.data.br for every bucket of the manifest that lacks one
+// (a bucket's bytes never change, so an existing copy is current). Runs the
+// compressions in parallel on the libuv thread pool.
+async function compressBuckets(manifest, outDir, { concurrency = 4, quality } = {}) {
+  const pending = manifest.buckets.filter((bucket) => !fs.existsSync(path.join(outDir, `${bucket.file}.br`)));
+  let next = 0;
+  const worker = async () => {
+    while (next < pending.length) {
+      const bucket = pending[next++];
+      await precompressFile(path.join(outDir, bucket.file), { quality });
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, concurrency) }, worker));
+
+  // The loader counts progress in transferred bytes: record each .br size.
+  for (const bucket of manifest.buckets) {
+    bucket.br_bytes = fs.statSync(path.join(outDir, `${bucket.file}.br`)).size;
+  }
+  writeAtomic(path.join(outDir, MANIFEST_NAME), JSON.stringify(manifest));
+  return { compressed: pending.length };
+}
+
+async function main() {
+  const started = Date.now();
+  const options = parseArgs(process.argv.slice(2));
+  const { manifest, written, removed, outDir } = buildBuckets(options);
     const sizes = manifest.buckets.map((bucket) => bucket.bytes);
     console.log(
       `[buckets] ${manifest.file_count} files -> ${manifest.buckets.length} buckets, ` +
@@ -190,11 +238,37 @@ if (require.main === module) {
     console.log(
       `[buckets] ${written} written, ${manifest.buckets.length - written} unchanged, ` +
         `${removed} stale removed, ${((Date.now() - started) / 1000).toFixed(1)}s`,
+  );
+  if (options.brotli) {
+    const brStarted = Date.now();
+    const concurrency = Math.max(1, Number(process.env.UV_THREADPOOL_SIZE) || 4);
+    const { compressed } = await compressBuckets(manifest, outDir, { concurrency });
+    console.log(
+      `[buckets] brotli: ${compressed} compressed, ${manifest.buckets.length - compressed} unchanged, ` +
+        `${(manifest.buckets.reduce((sum, bucket) => sum + bucket.br_bytes, 0) / MB).toFixed(1)} MB over the wire, ` +
+        `${((Date.now() - brStarted) / 1000).toFixed(1)}s`,
     );
-  } catch (error) {
-    console.error(`[buckets] ${error.message}`);
-    process.exit(1);
   }
 }
 
-module.exports = { buildBuckets, collectFiles, planBuckets, parseArgs, MANIFEST_NAME, DEFAULTS };
+if (require.main === module) {
+  // Brotli runs on the libuv thread pool (4 threads by default). It must be
+  // sized before the first async operation uses it.
+  if (!process.env.UV_THREADPOOL_SIZE) {
+    process.env.UV_THREADPOOL_SIZE = String(Math.max(1, require("os").availableParallelism() - 1));
+  }
+  main().catch((error) => {
+    console.error(`[buckets] ${error.message}`);
+    process.exit(1);
+  });
+}
+
+module.exports = {
+  buildBuckets,
+  compressBuckets,
+  collectFiles,
+  planBuckets,
+  parseArgs,
+  MANIFEST_NAME,
+  DEFAULTS,
+};

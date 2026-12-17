@@ -584,6 +584,15 @@ node scripts/build-data-buckets.js --out public/assets --add ../MuMain/src/bin/D
 Unchanged buckets are left as they are, and buckets the new manifest no longer
 lists are deleted.
 
+`--exclude <pattern>` leaves out files by mounted path (`*` and `?`, e.g.
+`/fonts/NotoSansJP-*`). `--brotli` writes a `data-<hash>.data.br` next to each
+bucket that lacks one (brotli quality 11, in parallel); `build-wasm.ps1` uses it
+and also runs `scripts/precompress.js public/Main.wasm`. The web server sends
+`<file>.br` with `Content-Encoding: br` to browsers that accept it, provided the
+copy is not older than the file, and the plain file otherwise
+(`Vary: Accept-Encoding`). The browser decodes it on the fly, so the loader and
+its SHA256 check see the original bytes. This roughly halves the download.
+
 ## MU Online Protocol
 
 The proxy understands MU packet framing:

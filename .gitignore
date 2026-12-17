@@ -5,6 +5,7 @@ certs/
 
 # WASM client files (compiled separately, not part of this repo)
 public/*.wasm
+public/*.br
 public/*.wasm.bak
 public/*.data
 public/*.js
