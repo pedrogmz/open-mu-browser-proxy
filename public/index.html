@@ -2,10 +2,12 @@
 <html lang="es">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <title>KryonMU</title>
     <link rel="preload" as="image" href="loading_screen.jpg" />
     <link rel="preload" as="image" href="kryon-logo.png" />
+    <link rel="stylesheet" href="touch/touch.css" />
+    <script type="module" src="touch/main.mjs"></script>
     <style>
       * {
         margin: 0;
@@ -835,9 +837,12 @@
           }, 20000);
         }
 
-        function focusGameCanvas() {
+        function focusGameCanvas(event) {
           var canvas = byId("canvas");
           if (!canvas) return;
+          // The touch controls (touch/main.mjs) have fields of their own to type in.
+          var target = event && event.target;
+          if (target && target.closest && target.closest("#touch-layer")) return;
           if (document.activeElement !== canvas && canvas.focus) {
             canvas.focus({ preventScroll: true });
           }
@@ -975,6 +980,8 @@
           onRuntimeInitialized: function () {
             focusGameCanvas();
             console.log("[OpenMU] WASM runtime initialized");
+            // The touch controls (touch/client.mjs) may call the client from here on.
+            window.muRuntimeReady = true;
 
             // onRuntimeInitialized fires before callMain() registers the game
             // loop in this Emscripten build. Defer that first frame by one

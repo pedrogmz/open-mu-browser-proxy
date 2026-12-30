@@ -1,0 +1,668 @@
+/* Touch controls (main.mjs). Drawn for a phone on its side, about 390 px high; --size scales the pad. */
+#touch-layer {
+  --line: #a08349;
+  --soft-line: #625338;
+  --back: #0a0d11e6;
+  --gold: #ffe4a8;
+  --text: #f5e5c4;
+  --left: max(14px, env(safe-area-inset-left));
+  --right: max(14px, env(safe-area-inset-right));
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  overflow: hidden;
+  pointer-events: none;
+  color: var(--text);
+  font: 14px/1.3 Gelasio, Georgia, "Times New Roman", serif;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+#touch-layer [hidden] {
+  display: none !important;
+}
+#touch-layer img {
+  -webkit-user-drag: none;
+  pointer-events: none;
+}
+#touch-layer button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--gold);
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: none;
+}
+#touch-layer button:focus-visible,
+#touch-layer input:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 1px;
+}
+#touch-layer input {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* Life and mana, with the map under them */
+#touch-layer .vitals {
+  position: absolute;
+  left: var(--left);
+  top: 6px;
+  width: 140px;
+}
+#touch-layer .orbs {
+  display: flex;
+}
+#touch-layer .orb {
+  position: relative;
+  width: 74px;
+  height: 74px;
+  flex: none;
+}
+#touch-layer .orb + .orb {
+  margin-left: -8px;
+}
+#touch-layer .orb-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+#touch-layer .orb-empty,
+#touch-layer .orb-fill {
+  position: absolute;
+  inset: 13%;
+  width: 74%;
+  height: 74%;
+}
+#touch-layer .orb-fill {
+  clip-path: inset(calc((1 - var(--share, 0)) * 100%) 0 0 0);
+}
+#touch-layer .orb-fill img {
+  width: 100%;
+  height: 100%;
+}
+#touch-layer .orb-text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff7de;
+  font-size: 13px;
+  font-weight: 700;
+  text-shadow:
+    0 1px 2px #000,
+    0 0 4px #000;
+}
+#touch-layer .map-box {
+  height: 26px;
+  margin-top: 4px;
+  border: 1px solid var(--line);
+  background: var(--back);
+  font-size: 13px;
+  line-height: 24px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Target and top buttons */
+#touch-layer .target {
+  position: absolute;
+  left: 50%;
+  top: 10px;
+  width: 190px;
+  height: 46px;
+  margin-left: -110px;
+  padding: 4px 10px;
+  box-sizing: border-box;
+  border: 1px solid #d64545;
+  background: var(--back);
+  color: #fff7de;
+  font-weight: 700;
+  white-space: nowrap;
+}
+#touch-layer .target-bar {
+  height: 9px;
+  margin-top: 5px;
+  border: 1px solid var(--soft-line);
+  background: #020405;
+}
+#touch-layer .target-fill {
+  height: 100%;
+  background: linear-gradient(#e05252, #8e2020);
+}
+#touch-layer .top-buttons {
+  position: absolute;
+  right: var(--right);
+  top: 10px;
+  display: flex;
+  gap: 6px;
+}
+#touch-layer .top-button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 46px;
+  height: 46px;
+  border: 1px solid var(--line);
+  background: var(--back);
+  font-weight: 700;
+}
+#touch-layer .top-button img {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+}
+#touch-layer .top-helper {
+  width: 100px;
+}
+#touch-layer .top-helper.is-on {
+  border-color: var(--gold);
+  background: #5b4c31;
+}
+#touch-layer .top-helper.is-on img {
+  animation: mu-asset-spin 1.6s linear infinite;
+}
+#touch-layer .unread {
+  position: absolute;
+  right: -5px;
+  top: -5px;
+  min-width: 18px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 9px;
+  background: #b03030;
+  color: #fff;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* Walking stick */
+#touch-layer .stick {
+  --stick-x: calc(var(--left) + 82px * var(--size));
+  --stick-y: calc(100% - 82px * var(--size));
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 34%;
+  height: 63%;
+  pointer-events: auto;
+  touch-action: none;
+}
+#touch-layer .stick-base,
+#touch-layer .stick-knob {
+  position: absolute;
+  left: var(--stick-x);
+  top: var(--stick-y);
+  box-sizing: border-box;
+  border-radius: 50%;
+  pointer-events: none;
+}
+#touch-layer .stick-base {
+  width: calc(132px * var(--size));
+  height: calc(132px * var(--size));
+  margin: calc(-66px * var(--size)) 0 0 calc(-66px * var(--size));
+  border: 2px solid var(--line);
+  background: radial-gradient(circle, #0a0d1140 30%, #0a0d11a6);
+}
+#touch-layer .stick-knob {
+  width: calc(58px * var(--size));
+  height: calc(58px * var(--size));
+  margin: calc(-29px * var(--size)) 0 0 calc(-29px * var(--size));
+  border: 2px solid #efd398;
+  background: radial-gradient(circle at 40% 35%, #a08349, #48351d);
+}
+
+/* Attack, skills and potions */
+#touch-layer .pad {
+  position: absolute;
+  right: var(--right);
+  bottom: 12px;
+  width: 226px;
+  height: 194px;
+  transform: scale(var(--size));
+  transform-origin: 100% 100%;
+}
+#touch-layer .pad button {
+  position: absolute;
+  overflow: hidden;
+}
+#touch-layer .pad button.is-down {
+  scale: 0.94;
+}
+#touch-layer .skill,
+#touch-layer .potion {
+  box-sizing: border-box;
+  border: 2px solid var(--line);
+  background: #0a0d11;
+}
+#touch-layer .skill {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 68px;
+  height: 68px;
+}
+#touch-layer .skill-1 {
+  left: 0;
+  bottom: 0;
+}
+#touch-layer .skill-2 {
+  left: 28px;
+  bottom: 84px;
+}
+#touch-layer .attack {
+  right: 0;
+  bottom: 0;
+  width: 122px;
+  height: 122px;
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+#touch-layer .attack-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+#touch-layer .attack .skill-icon {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+}
+#touch-layer .skill-icon {
+  display: block;
+  flex: none;
+  background-repeat: no-repeat;
+}
+#touch-layer .skill-icon.is-plain {
+  width: 40px;
+  height: 40px;
+  background: url("art/i_slot_sword.png") center / contain no-repeat;
+}
+#touch-layer .cooldown {
+  position: absolute;
+  inset: 0;
+  background: #020405b8;
+  clip-path: inset(calc((1 - var(--share, 0)) * 100%) 0 0 0);
+}
+#touch-layer .potion {
+  bottom: 138px;
+  width: 56px;
+  height: 56px;
+}
+#touch-layer .potion-life {
+  right: 64px;
+}
+#touch-layer .potion-mana {
+  right: 0;
+}
+#touch-layer .potion-art {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+#touch-layer .potion-count {
+  position: absolute;
+  right: 3px;
+  bottom: 0;
+  color: #fff7de;
+  font-size: 13px;
+  font-weight: 700;
+  text-shadow:
+    0 1px 2px #000,
+    0 0 3px #000;
+}
+#touch-layer .pad .is-auto {
+  border-color: var(--gold);
+}
+#touch-layer .auto-badge {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  display: none;
+  background: var(--gold);
+  color: #1d150c;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 14px;
+}
+#touch-layer .is-auto .auto-badge {
+  display: block;
+}
+#touch-layer .attack .auto-badge {
+  left: 36px;
+  right: 36px;
+  top: 53px;
+  line-height: 16px;
+}
+#touch-layer .hold-bar {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 6px;
+  height: 6px;
+  background: var(--gold);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+}
+#touch-layer .attack .hold-bar {
+  left: 31px;
+  right: 31px;
+  bottom: 58px;
+}
+@keyframes touch-hold {
+  to {
+    transform: scaleX(1);
+  }
+}
+
+#touch-layer .action {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  max-width: 210px;
+  height: 46px;
+  padding: 0 16px;
+  translate: -62% 0;
+  overflow: hidden;
+  border: 1px solid #d0ad67;
+  background: linear-gradient(#69502b, #281e12);
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#touch-layer .experience {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  background: linear-gradient(#d99a38, #d99a38) 0 0 / calc(var(--share, 0) * 100%) 100% no-repeat #020405;
+}
+/* At the top centre: the client's windows open at the sides, or centred below this. */
+#touch-layer .close-windows {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  height: 44px;
+  translate: -50% 0;
+  padding: 0 18px;
+  border: 1px solid #d0ad67;
+  background: linear-gradient(#69502b, #281e12);
+  font-weight: 700;
+}
+
+/* Panels */
+#touch-layer .panel {
+  position: absolute;
+  right: var(--right);
+  top: 62px;
+  width: min(540px, calc(100% - 28px));
+  max-height: calc(100% - 70px);
+  padding: 0 14px 14px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  background: linear-gradient(120deg, #121419, #080b10);
+  box-shadow: 0 10px 40px #000c;
+  pointer-events: auto;
+  touch-action: pan-y;
+}
+#touch-layer .panel button {
+  touch-action: manipulation;
+}
+#touch-layer .panel h2 {
+  color: #efd398;
+  font-size: 17px;
+}
+#touch-layer .panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 46px;
+}
+#touch-layer .panel-close {
+  flex: none;
+  width: 46px;
+  height: 46px;
+  margin-right: -14px;
+}
+#touch-layer .panel-close img {
+  width: 18px;
+  height: 18px;
+}
+#touch-layer .menu-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+#touch-layer .menu-entry {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 80px;
+  border: 1px solid var(--soft-line);
+  background: #14171b;
+  color: var(--text);
+  font-size: 13px;
+}
+#touch-layer .menu-entry img {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+}
+#touch-layer .wide-button {
+  width: 100%;
+  height: 46px;
+  border: 1px solid var(--line);
+  background: #48351d;
+  font-weight: 700;
+}
+#touch-layer .setting-rows {
+  display: grid;
+  margin-bottom: 8px;
+}
+#touch-layer .setting-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 44px;
+  font-size: 15px;
+}
+#touch-layer .setting-row span {
+  width: 200px;
+}
+#touch-layer .setting-row input {
+  flex: 1;
+  height: 44px;
+  accent-color: #d0ad67;
+  touch-action: none;
+}
+#touch-layer .skill-columns {
+  display: flex;
+  gap: 14px;
+}
+#touch-layer .skill-slots {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  width: 150px;
+}
+#touch-layer .skill-slot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 58px;
+  padding-left: 10px;
+  border: 2px solid var(--soft-line);
+  background: #101115;
+  font-weight: 700;
+}
+#touch-layer .skill-slot .is-plain,
+#touch-layer .skill-choice .is-plain {
+  width: 32px;
+  height: 40px;
+}
+#touch-layer .skill-book {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#touch-layer .skill-choice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 54px;
+  height: 58px;
+  border: 2px solid var(--soft-line);
+  background: #0a0d11;
+}
+#touch-layer .skill-slot[aria-pressed="true"],
+#touch-layer .skill-choice[aria-pressed="true"] {
+  border-color: var(--gold);
+  background: #48351d;
+}
+#touch-layer .panel-hint {
+  margin-top: 8px;
+  color: #c2baa7;
+}
+
+#touch-layer .setting-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+/* Chat */
+#touch-layer .panel-chat {
+  left: var(--left);
+  right: auto;
+  top: 8px;
+  display: flex;
+  flex-direction: column;
+  width: min(470px, calc(100% - 28px));
+  height: min(320px, calc(100% - 16px));
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+}
+#touch-layer .panel-chat .panel-head {
+  flex: none;
+  border-bottom: 1px solid #3d2e19;
+}
+#touch-layer .panel-chat .panel-close {
+  margin-right: 0;
+}
+#touch-layer .chat-tabs {
+  display: flex;
+  flex: 1;
+  height: 100%;
+}
+#touch-layer .chat-tabs button {
+  flex: 1;
+  border-bottom: 3px solid transparent;
+  color: #c2baa7;
+  font-weight: 700;
+}
+#touch-layer .chat-tabs button[aria-pressed="true"] {
+  border-color: #efd398;
+  color: var(--gold);
+}
+#touch-layer .chat-form {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  padding: 8px 10px 0;
+}
+/* 16 px: below that an iPhone zooms the page into the field. */
+#touch-layer .chat-form input,
+#touch-layer .panel-login input {
+  min-width: 0;
+  height: 44px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  border: 1px solid var(--soft-line);
+  border-radius: 0;
+  background: #020405;
+  color: var(--text);
+  font: 16px Georgia, serif;
+}
+#touch-layer .chat-text {
+  flex: 1;
+}
+#touch-layer .chat-to {
+  width: 110px;
+}
+#touch-layer .chat-form button {
+  width: 80px;
+  border: 1px solid var(--line);
+  background: #69502b;
+  font-weight: 700;
+}
+#touch-layer .chat-log {
+  flex: 1;
+  min-height: 0;
+  padding: 6px 10px;
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+#touch-layer .chat-log p {
+  padding: 5px 0;
+  border-bottom: 1px solid #1d2025;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+#touch-layer .chat-log button {
+  color: inherit;
+  font-weight: 700;
+  touch-action: pan-y;
+}
+
+/* Login: over the client's own window down to its Cancel button, which stays in use */
+#touch-layer .panel-login {
+  left: 0;
+  right: 0;
+  top: 16px;
+  bottom: calc(50% - 89px);
+  display: grid;
+  align-content: space-evenly;
+  width: 344px;
+  margin: 0 auto;
+  padding: 4px 24px;
+  text-align: center;
+}
+
+#touch-layer .turn-phone {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: #080b10ee;
+  color: var(--gold);
+  font-size: 20px;
+  pointer-events: auto;
+}
+@media (orientation: portrait) and (max-width: 600px) {
+  #touch-layer .turn-phone {
+    display: flex;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #touch-layer .top-helper.is-on img {
+    animation: none;
+  }
+}
