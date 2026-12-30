@@ -613,7 +613,8 @@ openmu-browser-stack/
 ├── .env.example                # Configuration template
 ├── package.json
 ├── public/
-│   └── index.html              # HTML template for the WASM client
+│   ├── index.html              # HTML template for the WASM client
+│   └── touch/                  # On-screen controls for phones
 └── src/
     ├── proxy/
     │   ├── index.js            # Proxy entry point
@@ -806,6 +807,16 @@ production.
 - The in-game skill list overflows 800 px; widen the browser viewport (1600×800) to reach
   the last cells.
 - `CanExecuteSkill` refuses in a safe zone, so test skills in a hunting map.
+
+### Touch controls (phones and tablets)
+
+`public/touch/` draws the play screen's controls as HTML over the canvas: `main.mjs` starts them, `hud.mjs` is the
+play screen, `panels.mjs` the menu, skills, settings, chat and login, `logic.mjs` the rules that need no page (tested in
+`tests/touch-logic.test.js`), `client.mjs` the calls into the client. The client's side is in
+`mu-main/docs/web-touch-controls.md`; a client built without it shows no touch controls.
+
+- They show on a device whose main pointer is a finger. `?touch=1` shows them anywhere, `?touch=0` never.
+- The settings and each character's skill buttons are kept in the browser's `localStorage`.
 
 ### Deploying client changes
 
