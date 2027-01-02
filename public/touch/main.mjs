@@ -1,10 +1,12 @@
 // Touch controls over the game canvas, for phones and tablets. ?touch=1 shows them anywhere, ?touch=0 never.
 import { client } from "./client.mjs";
 import { element, show } from "./dom.mjs";
+import { FullscreenGate, turnNotice } from "./fullscreen.mjs";
 import { Hud } from "./hud.mjs";
-import { assignButton, choosePotion } from "./logic.mjs";
+import { assignButton, choosePotion, fitControls } from "./logic.mjs";
 import { ChatPanel, LoginPanel, MenuPanel, SettingsPanel, SkillsPanel } from "./panels.mjs";
 import { store } from "./store.mjs";
+import { watchViewport } from "./viewport.mjs";
 
 const POLL_MS = 100;
 const SKILLS_EVERY = 20;
@@ -33,8 +35,9 @@ class TouchControls {
       chat: new ChatPanel(close),
     };
     this.login = new LoginPanel();
+    this.gate = new FullscreenGate();
+    this.height = window.innerHeight;
     this.closeWindows = element("button", { type: "button", class: "close-windows", hidden: "", onclick: () => client.closeWindows() }, "Cerrar");
-    this.turn = element("p", { class: "turn-phone" }, "Gira el teléfono para jugar");
     this.layer = element(
       "div",
       { id: "touch-layer", hidden: "" },
@@ -42,7 +45,7 @@ class TouchControls {
       this.closeWindows,
       ...Object.values(this.panels).map((panel) => panel.node),
       this.login.node,
-      this.turn,
+      this.gate.node,
     );
     this.keepKeysAndMenus();
     this.changeSettings(this.settings);
@@ -57,6 +60,10 @@ class TouchControls {
   start() {
     document.body.append(this.layer);
     client.enable(true);
+    watchViewport(({ height }) => {
+      this.height = height;
+      this.fitHud();
+    });
     const release = () => this.hud.release();
     window.addEventListener("blur", release);
     document.addEventListener("visibilitychange", release);
@@ -73,8 +80,10 @@ class TouchControls {
   poll() {
     const state = client.state();
     const inWorld = state.scene === "world";
-    show(this.layer, inWorld || state.scene === "login");
-    show(this.login.node, state.scene === "login" && !state.dialog);
+    // From the client's first screen on, the server list, which is none of the page's.
+    const asking = this.gate.update(!inWorld);
+    show(this.layer, inWorld || asking || state.scene === "login");
+    show(this.login.node, state.scene === "login" && !state.dialog && !asking);
     if (inWorld) this.play(state);
     else this.leaveWorld();
   }
@@ -134,9 +143,17 @@ class TouchControls {
     const zoomed = settings.zoom !== this.settings.zoom;
     this.settings = settings;
     store.saveSettings(settings);
-    this.layer.style.setProperty("--size", settings.size / 100);
     this.hud.applySettings(settings);
+    this.fitHud();
     if (zoomed && this.heroName) client.zoom(settings.zoom);
+  }
+
+  fitHud() {
+    const size = this.settings.size / 100;
+    const fit = fitControls(this.height, size);
+    this.layer.style.setProperty("--fit", fit);
+    this.layer.style.setProperty("--size", size * fit);
+    this.hud.resize(size * fit);
   }
 
   togglePotionAuto(kind) {
@@ -167,6 +184,8 @@ function whenClientReady(start) {
 }
 
 if (wantsTouch()) {
+  // Outside the layer: it shows from the download on, in every scene.
+  document.body.append(turnNotice());
   whenClientReady(() => {
     window.muTouch = new TouchControls();
     window.muTouch.start();

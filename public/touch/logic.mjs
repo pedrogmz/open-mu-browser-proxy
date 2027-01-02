@@ -13,6 +13,22 @@ export function readStick(dx, dy, radius) {
   return { knob, forward: -knob.y / radius, strafe: knob.x / radius };
 }
 
+// What the player sees of the page. Zoomed in with two fingers, the visual viewport is only a part of it.
+export function visibleSize(viewport, page) {
+  const from = viewport && Math.abs(viewport.scale - 1) < 0.01 ? viewport : page;
+  return { width: Math.round(from.width), height: Math.round(from.height) };
+}
+
+// The height the play screen's controls need, as touch.css lays them out: the top buttons and, under them, the pad,
+// which the player's `size` scales.
+const ABOVE_PAD = 74;
+const PAD_HEIGHT = 194;
+
+// How much the controls shrink so that none covers another on a low screen: 1 is not at all.
+export function fitControls(height, size) {
+  return Math.min(1, height / (ABOVE_PAD + PAD_HEIGHT * size));
+}
+
 const POTION_INTERVAL_MS = 700;
 
 // Which potion AUTO drinks now: "life", "mana" or null. Life goes first.

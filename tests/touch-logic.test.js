@@ -51,3 +51,18 @@ test("a skill given to a second button trades places, the plain attack stays on 
   assert.deepEqual(logic.assignButton([0, 10, 11], 0, 11), [11, 10, -1]);
   assert.deepEqual(logic.assignButton([12, 10, 11], 1, 12), [10, 12, 11]);
 });
+
+test("the controls shrink only on a screen too low for them", () => {
+  assert.equal(logic.fitControls(400, 1), 1);
+  assert.equal(logic.fitControls(295, 1.1), 1);
+  const fit = logic.fitControls(211, 1);
+  assert.ok(fit > 0.75 && fit < 0.8);
+  assert.ok(logic.fitControls(211, 1.1) < fit);
+});
+
+test("the visible size ignores the visual viewport while the page is zoomed", () => {
+  const page = { width: 822, height: 400 };
+  assert.deepEqual(logic.visibleSize({ width: 822.4, height: 211.2, scale: 1 }, page), { width: 822, height: 211 });
+  assert.deepEqual(logic.visibleSize({ width: 411, height: 200, scale: 2 }, page), page);
+  assert.deepEqual(logic.visibleSize(undefined, page), page);
+});

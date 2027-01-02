@@ -816,6 +816,10 @@ play screen, `panels.mjs` the menu, skills, settings, chat and login, `logic.mjs
 `mu-main/docs/web-touch-controls.md`; a client built without it shows no touch controls.
 
 - They show on a device whose main pointer is a finger. `?touch=1` shows them anywhere, `?touch=0` never.
+- Before the login a phone is asked to play in full screen (`fullscreen.mjs`); the page can also be installed as an app
+  (`public/app.webmanifest`), which is the only way without bars on an iPhone.
+- A phone held upright gets a notice to turn it, from the download on (`turnNotice()`).
+- `viewport.mjs` keeps the canvas as large as what is visible, and `fitControls()` shrinks the controls on a low screen.
 - The settings and each character's skill buttons are kept in the browser's `localStorage`.
 
 ### Deploying client changes

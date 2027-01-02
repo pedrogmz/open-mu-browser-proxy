@@ -1,6 +1,7 @@
 // The play screen's controls: orbs, map, target, stick, attack and skill buttons, potions and the top buttons.
 import { client, paintSkill } from "./client.mjs";
 import { element, picture, setText, show, toggle } from "./dom.mjs";
+import { canHideBars, enterFullscreen } from "./fullscreen.mjs";
 import { HoldButton } from "./holdbutton.mjs";
 import { Stick } from "./stick.mjs";
 
@@ -53,9 +54,15 @@ export class Hud {
     this.chat = small("Chat", "i_chat", () => this.handlers.openPanel("chat"));
     this.unread = element("span", { class: "unread", hidden: "" });
     this.chat.append(this.unread);
+    this.fullscreen = element(
+      "button",
+      { type: "button", class: "top-button top-fullscreen", "aria-label": "Pantalla completa", hidden: "", onclick: enterFullscreen },
+      element("span", { class: "corners" }),
+    );
     return element(
       "div",
       { class: "top-buttons" },
+      this.fullscreen,
       this.helper,
       small("Inventario", "bag", () => client.openTopWindow("inventory")),
       this.chat,
@@ -123,6 +130,7 @@ export class Hud {
       const skill = skills.find((known) => known.skill === number);
       if (this.auto[index]) this.setAuto(index, false);
       client.assign(index, number);
+      show(button.node, number !== -1);
       toggle(button.icon, "is-plain", number === 0);
       if (number === 0) button.icon.removeAttribute("style");
       else paintSkill(button.icon, skill, index === 0 ? 40 : 44);
@@ -133,8 +141,20 @@ export class Hud {
 
   applySettings(settings) {
     this.stick.floating = settings.floating;
-    this.stick.size = settings.size / 100;
     for (const [kind, button] of Object.entries(this.potions)) toggle(button.node, "is-auto", settings.auto[kind]);
+  }
+
+  // The pad's and the stick's scale on this screen.
+  resize(size) {
+    this.release();
+    this.stick.size = size;
+  }
+
+  // AUTO on a potion the hero has run out of drinks nothing, so the button says so.
+  updatePotion(button, count) {
+    setText(button.count, String(count));
+    setText(button.badge, count > 0 ? "AUTO" : "VACÍO");
+    toggle(button.node, "is-empty", count === 0);
   }
 
   update(state, unread) {
@@ -155,7 +175,8 @@ export class Hud {
     if (action) setText(this.action, `${action.kind === "talk" ? "Hablar" : "Recoger"}: ${action.name}`);
     this.experience.style.setProperty("--share", (state.experience / 100).toFixed(3));
     state.buttons.forEach((button, index) => this.buttons[index].wipe.style.setProperty("--share", button.cooldown.toFixed(2)));
-    setText(this.potions.life.count, String(state.lifePotions));
-    setText(this.potions.mana.count, String(state.manaPotions));
+    this.updatePotion(this.potions.life, state.lifePotions);
+    this.updatePotion(this.potions.mana, state.manaPotions);
+    show(this.fullscreen, canHideBars());
   }
 }
