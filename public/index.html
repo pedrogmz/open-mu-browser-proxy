@@ -4,6 +4,12 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <title>KryonMU</title>
+    <meta name="theme-color" content="#080b11" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="manifest" href="app.webmanifest" />
+    <link rel="apple-touch-icon" href="touch/icons/icon-180.png" />
     <link rel="preload" as="image" href="loading_screen.jpg" />
     <link rel="preload" as="image" href="kryon-logo.png" />
     <link rel="stylesheet" href="touch/touch.css" />
@@ -29,7 +35,11 @@
       }
       #game-shell {
         position: fixed;
-        inset: 0;
+        left: 0;
+        top: 0;
+        /* touch/viewport.mjs sets these on phones, whose bars come and go. */
+        width: var(--view-width, 100%);
+        height: var(--view-height, 100%);
         display: flex;
         align-items: center;
         justify-content: center;

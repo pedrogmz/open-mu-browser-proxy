@@ -1,6 +1,7 @@
 // The touch layer's own windows: menu, skills, settings, chat and login. One is open at a time.
 import { client, paintSkill } from "./client.mjs";
 import { element, picture, setText, show } from "./dom.mjs";
+import { toggleFullscreen } from "./fullscreen.mjs";
 import { CHANNELS, DEFAULT_SETTINGS, channelOf } from "./logic.mjs";
 
 function panel(title, className, close, ...children) {
@@ -53,20 +54,6 @@ export class MenuPanel {
         entry("Más", "i_master", () => client.openTopWindow("menu")),
       ),
     );
-  }
-}
-
-// Full screen where the browser has it (not on an iPhone), turned to landscape where that can be asked for.
-async function toggleFullscreen() {
-  try {
-    if (document.fullscreenElement) {
-      await document.exitFullscreen();
-      return;
-    }
-    await document.documentElement.requestFullscreen({ navigationUI: "hide" });
-    await screen.orientation.lock("landscape");
-  } catch (error) {
-    console.warn("[touch] full screen", error);
   }
 }
 
